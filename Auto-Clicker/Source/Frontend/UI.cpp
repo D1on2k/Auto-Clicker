@@ -1,179 +1,191 @@
-/*
-#include "imgui.h"
-#include "imgui_impl_opengl3.h"
-#include "imgui_impl_win32.h"
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
+#define UNICODE
+#define _UNICODE
+
+#define WINVER        0x0A00
+#define _WIN32_WINNT  0x0A00
+#define NTDDI_VERSION 0x0A000000
+
+#define DMENUID1      1001
+#define DMENUITEM1    1002
+#define DMENUITEM2    1003
+
 #include <windows.h>
-#include <GL/gl.h>
-#include <tchar.h>
+#include <commctrl.h>
 
-// Data stored per platform window
-struct WGL_WindowData { HDC hDC; };
-
-// Data
-static HGLRC            g_hRC;
-static WGL_WindowData   g_MainWindow;
-static int              g_Width;
-static int              g_Height;
-
-// Forward declarations of helper functions
-bool CreateDeviceWGL(HWND hWnd, WGL_WindowData* data);
-void CleanupDeviceWGL(HWND hWnd, WGL_WindowData* data);
-void ResetDeviceWGL();
-LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-
-
-int main(int, char**)
+#ifndef DPI_ENUMS_DECLARED
+typedef enum PROCESS_DPI_AWARENESS
 {
-    // Make process DPI aware and obtain main monitor scale
-    ImGui_ImplWin32_EnableDpiAwareness();
-    float main_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(::MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
+    PROCESS_DPI_UNAWARE = 0,
+    PROCESS_SYSTEM_DPI_AWARE = 1,
+    PROCESS_PER_MONITOR_DPI_AWARE = 2
+} PROCESS_DPI_AWARENESS;
+#endif
 
-    // Create application window
-    WNDCLASSEXW wc = { sizeof(wc), CS_OWNDC, WndProc, 0L, 0L, GetModuleHandle(nullptr), nullptr, nullptr, nullptr, nullptr, L"ImGui Example", nullptr };
-    ::RegisterClassExW(&wc);
-    HWND hwnd = ::CreateWindowW(wc.lpszClassName, L"Dear ImGui Win32+OpenGL3 Example", WS_OVERLAPPEDWINDOW, 100, 100, (int)(1280 * main_scale), (int)(800 * main_scale), nullptr, nullptr, wc.hInstance, nullptr);
 
-    // Initialize OpenGL
-    if (!CreateDeviceWGL(hwnd, &g_MainWindow))
-    {
-        CleanupDeviceWGL(hwnd, &g_MainWindow);
-        ::DestroyWindow(hwnd);
-        ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
-        return 1;
+typedef BOOL (WINAPI * SETPROCESSDPIAWARE_T)(void);
+typedef HRESULT (WINAPI * SETPROCESSDPIAWARENESS_T)(PROCESS_DPI_AWARENESS);
+
+bool win32_SetProcessDpiAware(void) {
+    HMODULE shcore = LoadLibraryA("Shcore.dll");
+    SETPROCESSDPIAWARENESS_T SetProcessDpiAwareness = NULL;
+    if (shcore) {
+        SetProcessDpiAwareness = (SETPROCESSDPIAWARENESS_T) GetProcAddress(shcore, "SetProcessDpiAwareness");
     }
-    wglMakeCurrent(g_MainWindow.hDC, g_hRC);
-
-    // Show the window
-    ::ShowWindow(hwnd, SW_SHOWDEFAULT);
-    ::UpdateWindow(hwnd);
-
-    // Setup Dear ImGui context
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;   // Enable Keyboard Controls
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;    // Enable Gamepad Controls
-
-    // Setup Dear ImGui style
-    ImGui::StyleColorsDark();
-
-    // Setup scaling
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.ScaleAllSizes(main_scale);        // Bake a fixed style scale. (until we have a solution for dynamic style scaling, changing this requires resetting Style + calling this again)
-    style.FontScaleDpi = main_scale;        // Set initial font scale. (in docking branch: using io.ConfigDpiScaleFonts=true automatically overrides this for every window depending on the current monitor)
-
-    // Setup Platform/Renderer backends
-    ImGui_ImplWin32_InitForOpenGL(hwnd);
-    ImGui_ImplOpenGL3_Init();
-
-    // Our state
-    bool show_demo_window = true;
-    bool show_another_window = false;
-    ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
-
-    // Main loop
-    bool done = false;
-    while (!done)
-    {
-        // Poll and handle messages (inputs, window resize, etc.)
-        // See the WndProc() function below for our to dispatch events to the Win32 backend.
-        MSG msg;
-        while (::PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
-        {
-            ::TranslateMessage(&msg);
-            ::DispatchMessage(&msg);
-            if (msg.message == WM_QUIT)
-                done = true;
-        }
-        if (done)
-            break;
-        if (::IsIconic(hwnd))
-        {
-            ::Sleep(10);
-            continue;
-        }
-
-        // Rendering
-        ImGui::Render();
-        glViewport(0, 0, g_Width, g_Height);
-        glClearColor(clear_color.x, clear_color.y, clear_color.z, clear_color.w);
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-        // Present
-        ::SwapBuffers(g_MainWindow.hDC);
+    HMODULE user32 = LoadLibraryA("User32.dll");
+    SETPROCESSDPIAWARE_T SetProcessDPIAware = NULL;
+    if (user32) {
+        SetProcessDPIAware = (SETPROCESSDPIAWARE_T) GetProcAddress(user32, "SetProcessDPIAware");
     }
 
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplWin32_Shutdown();
-    ImGui::DestroyContext();
+    bool ret = false;
+    if (SetProcessDpiAwareness) {
+        ret = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE) == S_OK;
+    } else if (SetProcessDPIAware) {
+        ret = SetProcessDPIAware() != 0;
+    }
 
-    CleanupDeviceWGL(hwnd, &g_MainWindow);
-    wglDeleteContext(g_hRC);
-    ::DestroyWindow(hwnd);
-    ::UnregisterClassW(wc.lpszClassName, wc.hInstance);
-
-    return 0;
+    if (user32) {
+        FreeLibrary(user32);
+    }
+    if (shcore) {
+        FreeLibrary(shcore);
+    }
+    return ret;
 }
 
-// Helper functions
-bool CreateDeviceWGL(HWND hWnd, WGL_WindowData* data)
-{
-    HDC hDc = ::GetDC(hWnd);
-    PIXELFORMATDESCRIPTOR pfd = { 0 };
-    pfd.nSize = sizeof(pfd);
-    pfd.nVersion = 1;
-    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-    pfd.iPixelType = PFD_TYPE_RGBA;
-    pfd.cColorBits = 32;
+#ifdef _WIN32
+#include "UI.h"
+#include <initializer_list>
+#endif
 
-    const int pf = ::ChoosePixelFormat(hDc, &pfd);
-    if (pf == 0)
-        return false;
-    if (::SetPixelFormat(hDc, pf, &pfd) == FALSE)
-        return false;
-    ::ReleaseDC(hWnd, hDc);
+const wchar_t g_szClassName[] = L"Auto-Clicker";
 
-    data->hDC = ::GetDC(hWnd);
-    if (!g_hRC)
-        g_hRC = wglCreateContext(data->hDC);
-    return true;
-}
+HWND hComBox1      = nullptr;
+HWND hComBox2      = nullptr;
+WNDPROC defWndProc = nullptr;
 
-void CleanupDeviceWGL(HWND hWnd, WGL_WindowData* data)
-{
-    wglMakeCurrent(nullptr, nullptr);
-    ::ReleaseDC(hWnd, data->hDC);
-}
+struct WindowItems {
+    HWND hButton1;
+    HWND hButton2;
+    HWND hButton3;
+    HWND hButton4;
+    
+    HWND hGrpBoxWb1 = nullptr;
+    HWND hGrpBoxWb2 = nullptr;
+    HWND hGrpBoxWb3 = nullptr;
+};
 
-// Forward declare message handler from imgui_impl_win32.cpp
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
+{   
+    //int wmId, wmEvent;
+    //PAINTSTRUCT ps;
+    //HDC hdc;
 
-LRESULT WINAPI WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
-{
-    if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
-        return true;
+    switch(msg) {
+        //case WM_PAINT:
+        //    {
+        //        hFont1 = CreateFont(48, 0, 0, 0, FW_DONTCARE, FALSE, TRUE, FALSE, DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY, VARIABLE_PITCH,TEXT("Impact"));
+        //    }
+        case WM_COMMAND:
+            if (HIWORD(wParam) == CBN_SELCHANGE && (HWND)lParam == hComBox1){
+                // Add Functions later
+            }
 
-    switch (msg)
-    {
-    case WM_SIZE:
-        if (wParam != SIZE_MINIMIZED)
-        {
-            g_Width = LOWORD(lParam);
-            g_Height = HIWORD(lParam);
-        }
-        return 0;
-    case WM_SYSCOMMAND:
-        if ((wParam & 0xfff0) == SC_KEYMENU) // Disable ALT application menu
-            return 0;
+            if (HIWORD(wParam) == CBN_SELCHANGE && (HWND)lParam == hComBox2){
+                // Add Functions later
+            }
         break;
-    case WM_DESTROY:
-        ::PostQuitMessage(0);
+
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+        break;
+        
+        case WM_DESTROY:
+            PostQuitMessage(0);
+        break;
+        
+        default:
+            return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    return CallWindowProc(defWndProc, hwnd, msg, wParam, lParam);
+}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+{
+    win32_SetProcessDpiAware();
+
+    WNDCLASSEX wc;
+    HWND Window;
+    MSG Msg;
+
+    wc.cbSize        = sizeof(WNDCLASSEX);
+    wc.style         = 0;
+    wc.lpfnWndProc   = WndProc;
+    wc.cbClsExtra    = 0;
+    wc.cbWndExtra    = 0;
+    wc.hInstance     = hInstance;
+    wc.hIcon         = LoadIcon(NULL, IDI_APPLICATION);
+    wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW+1);
+    wc.lpszMenuName  = NULL;
+    wc.lpszClassName = g_szClassName;
+    wc.hIconSm       = LoadIcon(NULL, IDI_APPLICATION);
+
+    if(!RegisterClassEx(&wc)) {
+        MessageBox(NULL, L"Window Registration Failed!", L"Error!",
+            MB_ICONEXCLAMATION | MB_OK);
         return 0;
     }
-    return ::DefWindowProcW(hWnd, msg, wParam, lParam);
+    
+    WindowItems* pItems = new WindowItems();
+
+    Window = CreateWindowEx(WS_EX_CLIENTEDGE, g_szClassName, L"Auto-Clicker", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 680, 540, NULL, NULL, hInstance, pItems);
+
+    pItems->hGrpBoxWb1 = CreateWindowEx(0, L"BUTTON", L"Cursor Position" ,  0x40000000l | 0x10000000l | 0x00000007l,              15, 210, 600, 80, Window, NULL, hInstance, NULL);
+                         // CreateWindowEx(0, L"BUTTON", L"Current Location", 0x40000000l | 0x10000000l | 0x00000002l | 0x00020000l, 30, 230, 500, 40, Window, NULL, hInstance, NULL);
+    // "C:/Windows/Fonts/arial.ttf"
+    pItems->hGrpBoxWb2 = CreateWindowEx(0, L"BUTTON"  , L"Click Options" ,  0x40000000l | 0x10000000l | 0x00000007l,              15, 60,  280, 130, Window, NULL, hInstance, NULL);
+                         CreateWindowEx(0, L"STATIC"  , L"Mouse Button:" ,  0x10000000l | 0x40000000l | 0x00000000l,              25, 100, 100, 20,  Window, NULL, hInstance, NULL);
+                         CreateWindowEx(0, L"STATIC"  , L"Click Type:"   ,  0x10000000l | 0x40000000l | 0x00000000l,              25, 140, 100, 20,  Window, NULL, hInstance, NULL);
+                         
+                         hComBox1 = CreateWindowEx(0, WC_COMBOBOX, L""   ,  WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | CBS_HASSTRINGS, 125, 100, 80, 100,  Window, NULL, hInstance, NULL);
+                         hComBox2 = CreateWindowEx(0, WC_COMBOBOX, L""   ,  WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | CBS_HASSTRINGS, 125, 140, 80, 100,  Window, NULL, hInstance, NULL);
+                         
+                         SendMessage(hComBox1, CB_ADDSTRING, 0, (LPARAM)L"Left");
+                         SendMessage(hComBox1, CB_ADDSTRING, 0, (LPARAM)L"Right");
+                         SendMessage(hComBox1, CB_SETCURSEL, 0, 0);
+                         
+                         SendMessage(hComBox2, CB_ADDSTRING, 0, (LPARAM)L"Single");
+                         SendMessage(hComBox2, CB_ADDSTRING, 0, (LPARAM)L"Multi");
+                         SendMessage(hComBox2, CB_SETCURSEL, 0, 0);
+    
+    pItems->hGrpBoxWb3 = CreateWindowEx(0, L"BUTTON"  , L"Click Repeat"  ,  0x40000000l | 0x10000000l | 0x00000007l,              335, 60, 280, 130, Window, NULL, hInstance, NULL);
+    
+    SetWindowLongPtrW(Window, GWLP_USERDATA, (LONG_PTR)pItems);
+
+    if (Window == NULL) {
+        MessageBox(NULL, L"Window Creation Failed!", L"Error!",
+        MB_ICONEXCLAMATION | MB_OK);
+        return 0;
+    }
+
+    pItems->hButton1 = CreateWindowW(L"BUTTON", L"Start"          , WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 50 ,330,250,50,  Window, NULL, (HINSTANCE)GetWindowLongPtr(Window, GWLP_HINSTANCE), NULL);
+    pItems->hButton2 = CreateWindowW(L"BUTTON", L"Stop"           , WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 350,330,250,50,  Window, NULL, (HINSTANCE)GetWindowLongPtr(Window, GWLP_HINSTANCE), NULL);
+    pItems->hButton3 = CreateWindowW(L"BUTTON", L"HotKey Settings", WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 50 ,400,250,50,  Window, NULL, (HINSTANCE)GetWindowLongPtr(Window, GWLP_HINSTANCE), NULL);
+    pItems->hButton4 = CreateWindowW(L"BUTTON", L"Support >>"     , WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 350,400,250,50,  Window, NULL, (HINSTANCE)GetWindowLongPtr(Window, GWLP_HINSTANCE), NULL);
+    
+
+
+    ShowWindow(Window, nCmdShow);
+    UpdateWindow(Window);
+
+    while(GetMessage(&Msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&Msg);
+        DispatchMessage(&Msg);
+    }
+
+    delete pItems;
+
+    return Msg.wParam;
 }
-*/
